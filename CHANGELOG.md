@@ -8,9 +8,14 @@ What changed in each version. Newest first. How to update: [Keep it up to date](
 
 - Flywheel Tuner: a speed reading one step out of the ready band no longer counts as "said at speed, then lost it
   right away". A real hub's reading can jump between two steps, so on a real robot every test could fail on this alone.
+- Group Shot Tuner: a camera gap of up to 0.5 s (the launcher's own limit) no longer voids a group. The balls fly
+  through the camera's view, so every group was thrown out.
 
 ### Added
 
+- Group Shot Tuner: when the check shots at a spot miss, change the speed there with the D-pad (it suggests 1% for
+  each short or long ball) and shoot 4 again. The other spots keep their shots and groups. The end shows the new
+  shot table to copy.
 - Flywheel Tuner: when today's `kI` is 0, it also tries the best `kP` with `kI` 0.02, 0.05 and 0.15, and tests the
   best one with `kI` on the LOW battery too. Each test also saves `holdVolts`, the battery while it held the speed.
 

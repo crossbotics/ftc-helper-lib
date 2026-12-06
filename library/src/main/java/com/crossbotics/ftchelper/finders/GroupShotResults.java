@@ -107,6 +107,8 @@ final class GroupShotResults {
     private final String setup;
     private final List<Check> checks = new ArrayList<>();
     private final List<Group> groups = new ArrayList<>();
+    // The speed change at each spot, percent (spot -> percent; none = 0): the person set it after check shots missed.
+    private final Map<Integer, Double> speedChanges = new java.util.TreeMap<>();
     private static BackgroundWorker saver;
     private static volatile boolean lastSaveOk = true;
 
@@ -132,7 +134,19 @@ final class GroupShotResults {
     }
 
     boolean isEmpty() {
-        return checks.isEmpty() && groups.isEmpty();
+        return checks.isEmpty() && groups.isEmpty() && speedChanges.isEmpty();
+    }
+
+    /** The speed change at this spot, percent of the table's speed (0 = none; -2 = 2% slower). */
+    double speedChange(int spot) {
+        Double p = speedChanges.get(spot);
+        return p == null ? 0 : p;
+    }
+
+    /** Sets the speed change at this spot, percent (0 removes it). */
+    void setSpeedChange(int spot, double percent) {
+        if (Math.abs(percent) < 1e-9) speedChanges.remove(spot);
+        else speedChanges.put(spot, percent);
     }
 
     void add(Check c) {
@@ -167,7 +181,10 @@ final class GroupShotResults {
         GroupShotResults r = new GroupShotResults(setup);
         for (String l : lines) {
             try {
-                if (l.startsWith("check ")) {
+                if (l.startsWith("speed ")) {
+                    Map<String, String> m = fields(l.substring(6));
+                    r.setSpeedChange(Integer.parseInt(m.get("spot")), Double.parseDouble(m.get("percent")));
+                } else if (l.startsWith("check ")) {
                     Map<String, String> m = fields(l.substring(6));
                     String drop = m.get("drop");
                     r.checks.add(new Check(Integer.parseInt(m.get("spot")), Ball.valueOf(m.get("ball")),
@@ -207,6 +224,7 @@ final class GroupShotResults {
         out.add("# Group Shot Tuner: every finished shot and group. The tuner reads it back. Do not edit.");
         out.add("version 1");
         out.add("setup " + setup);
+        for (Map.Entry<Integer, Double> e : speedChanges.entrySet()) out.add("speed spot=" + e.getKey() + " percent=" + e.getValue());
         for (Check c : checks) out.add("check spot=" + c.spot + " ball=" + c.ball + " drop=" + c.dropRpm);
         for (Group g : groups) {
             StringBuilder sb = new StringBuilder("group round=" + g.round + " spot=" + g.spot + " variant=" + g.variant

@@ -36,7 +36,8 @@ import java.util.List;
  *
  * <p>At each spot (the camera's distance to the goal: the table's first row, the middle, and its last row), it
  * first shoots 4 single "check shots" with today's settings, each aimed and at speed. 3 must score, or that
- * spot stops: fix the table or the aim first. Then groups of 4, taking turns between the settings, until each
+ * spot stops: the person changes the speed there (D-pad, a suggestion from the long and short balls) and shoots
+ * 4 again. The other spots keep their shots and groups; the end shows the new table lines. Then groups of 4, taking turns between the settings, until each
  * has 3 groups that count. After each one, the person enters where the balls went. A group does not count (and
  * runs again) when the aim was off at the start, the aim moved, the camera lost the goal, a setting changed, or
  * it stopped early. Every shot and group is saved at once, so a stop or a power cycle loses nothing.
@@ -378,6 +379,13 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
                 finishSingleOrGroup(false, "the speed setting did NOT change");
                 return;
             }
+            // The speed change at this spot (after check shots missed), as the launcher's speed trim.
+            double change = session.speedChange(s.spot);
+            if (change != 0 || launcher.trim() != 0) launcher.setTrim(change);
+            if (Math.abs(launcher.trim() - change) > 1e-6) {
+                finishSingleOrGroup(false, "the speed change is over trimMaxPercent");
+                return;
+            }
             if (s.kind == Kind.GROUP) {
                 part.continuous().boostRpm(s.variant.boostRpm)
                         .feedPower(s.variant.fullPace() || Double.isNaN(baseFeed) ? codeFeedPower : s.variant.feedShare * baseFeed);
@@ -515,6 +523,7 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
         } catch (RuntimeException e) {
             if (first == null) first = e;
         }
+        try { if (launcher != null && launcher.trim() != 0) launcher.setTrim(0); } catch (RuntimeException e) { if (first == null) first = e; }
         drove = false;
         if (first != null) throw first;
     }
@@ -572,6 +581,8 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
             else if (fresh(now, before, X)) session.entryUnsure();
             return;
         }
+        if (fresh(now, before, RIGHT)) session.changeSpeed(1);
+        else if (fresh(now, before, LEFT)) session.changeSpeed(-1);
         if (fresh(now, before, A)) {
             if (!encoderProblem.isEmpty()) {
                 // The person read the encoder screen and checked the wires: back to the shot screen. The next A
@@ -648,6 +659,7 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
         results.removeStartingWith("group:");
         Step end = session.plan();
         if (end.kind != Kind.FINISHED) return;
+        if (session.anySpeedChange()) results.setTunable("group:table", launcher.name(), tableField(), newTableValue());
         if (end.winners.isEmpty()) {
             results.notDone("no setting scored every ball. Keep today's settings.");
             return;
@@ -776,12 +788,20 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
         Step s = session.plan();
         if (s.kind == Kind.CHECK_FAILED) {
             int[] set = session.checkSetNow(s.spot);
+            int[] b = session.lastCheckSet(s.spot);
             t.warn("Only " + set[1] + " of " + GroupShotSession.CHECK_SHOTS + " check shots scored.");
-            t.section("Group Shot Tuner: " + spotWords(s.spot) + ": STOPPED");
-            t.text("Groups cannot be judged until single");
-            t.text("shots score. Fix the shot table or the aim");
-            t.text("first (Shot Tuner, Aim Tuner).");
+            t.section("Group Shot Tuner: " + spotWords(s.spot) + ": change the speed");
+            t.line("Last 4", GroupShotSession.countWords(b));
+            t.line("Speed here", speedWords(s.spot));
+            if (b[Ball.LEFT.ordinal()] + b[Ball.RIGHT.ordinal()] > 0) {
+                t.text("Left or right: the aim, not the speed.");
+                t.text("Many? Stop and run the Aim Tuner.");
+            }
+            t.text("D-pad right = faster, left = slower (1%).");
+            t.text("It suggests: 1% for each short or long ball.");
             t.text("Next: {A} = 4 check shots again here.");
+            t.text("Other spots keep their shots and groups.");
+            textLines(t, session.refusal());
             return;
         }
         if (session.needsPlace()) {
@@ -816,12 +836,89 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
             t.text("4 shots is a small sample: 3 must score.");
         }
         showDistance(t, s.spot);
+        if (session.speedChange(s.spot) != 0) t.line("Speed here", speedWords(s.spot));
         textLines(t, session.refusal());
         textLines(t, session.note());
         String b = blocked();
         if (!b.isEmpty()) warnLines(t, b);
         if (!Double.isNaN(savedOffset)) showOffset(t);
         else if (launcher.allianceTrim() != 0) showTrim(t);
+    }
+
+    // "-2% (2500 -> 2450 RPM)" or "the table's (2500 RPM)".
+    private String speedWords(int spot) {
+        double change = session.speedChange(spot);
+        double rpm = table().lookup(session.config().spots[spot]).rpm;
+        if (change == 0) return "the table's (" + FinderResults.num(rpm, 0) + " RPM)";
+        return (change > 0 ? "+" : "") + FinderResults.num(change, 0) + "% (" + FinderResults.num(rpm, 0) + " -> "
+                + FinderResults.num(rpm * (1 + change / 100), 0) + " RPM)";
+    }
+
+    private ShotTable table() {
+        return launcher.table(launcher.tableName());
+    }
+
+    // The table's Tunables field: "speedByDistance" for the main table.
+    private String tableField() {
+        String name = launcher.tableName();
+        String f = launcher.tableField(name);
+        if (f != null) return f;
+        if (name == null || name.equals("main")) return "speedByDistance";
+        return "speedByDistance" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private String newTableValue() {
+        double[] changes = new double[session.config().spots.length];
+        for (int k = 0; k < changes.length; k++) changes[k] = session.speedChange(k);
+        return tableValue(newTable(table(), session.config().spots, changes), table().hasHood());
+    }
+
+    /**
+     * The table with the speed changes found at the spots. Each row moves by the change at its distance: the
+     * spots' changes, in a straight line between two spots, and the nearest spot's past the ends. A spot with a
+     * change that is not a row gets its own row, at the exact speed its shots used.
+     *
+     * @param table   the table now
+     * @param spots   the spots, inches, in order
+     * @param changes the change at each spot, percent
+     * @return the new rows, closest first
+     */
+    static List<ShotTable.Shot> newTable(ShotTable table, double[] spots, double[] changes) {
+        List<ShotTable.Shot> out = new ArrayList<>();
+        for (ShotTable.Shot r : table.points()) {
+            out.add(new ShotTable.Shot(r.distance, Math.round(r.rpm * (1 + changeAt(r.distance, spots, changes) / 100)), r.hoodDeg));
+        }
+        for (int k = 0; k < spots.length; k++) {
+            if (changes[k] == 0) continue;
+            boolean isRow = false;
+            for (ShotTable.Shot r : table.points()) if (Math.abs(r.distance - spots[k]) < 0.05) isRow = true;
+            if (isRow) continue;
+            ShotTable.Shot at = table.lookup(spots[k]);
+            out.add(new ShotTable.Shot(spots[k], Math.round(at.rpm * (1 + changes[k] / 100)), at.hoodDeg));
+        }
+        java.util.Collections.sort(out, (a, b) -> Double.compare(a.distance, b.distance));
+        return out;
+    }
+
+    // The change at this distance, percent: a straight line between the spots, the end spot's past the ends.
+    static double changeAt(double d, double[] spots, double[] changes) {
+        if (d <= spots[0]) return changes[0];
+        for (int k = 1; k < spots.length; k++) {
+            if (d <= spots[k]) return changes[k - 1] + (changes[k] - changes[k - 1]) * (d - spots[k - 1]) / (spots[k] - spots[k - 1]);
+        }
+        return changes[spots.length - 1];
+    }
+
+    // {{27, 2450}, {32, 2525}}: as Tunables.java writes it.
+    static String tableValue(List<ShotTable.Shot> rows, boolean hood) {
+        List<String> parts = new ArrayList<>();
+        for (ShotTable.Shot r : rows) {
+            String d = FinderResults.num(r.distance, 1);
+            if (d.endsWith(".0")) d = d.substring(0, d.length() - 2);
+            parts.add("{" + d + ", " + FinderResults.num(r.rpm, 0)
+                    + (hood ? ", " + ShotPoints.hoodText(r.hoodDeg) : "") + "}");
+        }
+        return "{" + FinderResults.commas(parts) + "}";
     }
 
     // "Camera distance : 27.4 in: OK (spot 27.0, within 1.5)"
@@ -929,9 +1026,14 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
                 t.text("on the field before a match.");
             }
         } else if (page == 1) {
+            if (session.anySpeedChange()) {
+                t.text("The speed changed at a spot. In " + tunablesFile + ",");
+                t.text("class " + launcher.name() + ", replace the table:");
+                for (String l : FinderResults.javaLines(tableField(), newTableValue())) t.text("  " + l);
+            }
             if (end.winners.isEmpty()) {
-                t.text("No winner: nothing to copy.");
-                t.text("Keep today's settings.");
+                t.text("No winner: no speed setting to copy.");
+                t.text("Keep today's speed control.");
             } else {
                 t.text("Open " + tunablesFile + ", find class " + launcher.name() + ".");
                 t.text("Change these lines (not there? add them):");
@@ -974,6 +1076,7 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
             "{A} = shoot (3 s countdown). Robot aims itself.",
             "ANY button stops it. {A} again goes on.",
             "Check shots: 4 singles, 3 must score.",
+            "Missed? D-pad right/left = speed there, {A} = again.",
             "Groups: load exactly 4. 3 groups per setting.",
             "Entry: D-pad up/down = line, right = add a ball.",
             "{A} = save. {X} = not sure: repeat.",

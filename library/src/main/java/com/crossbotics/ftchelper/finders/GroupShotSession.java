@@ -24,7 +24,8 @@ import java.util.Set;
  *
  * <p>The plan, round by round. Round 1 tests each setting from the Flywheel Tuner (its best PID, its best
  * bang-bang, and today's settings when they differ) with no boost and the full feed. At each spot, in order:
- * 4 check shots with today's settings (3 must score, or that spot stops: fix the table or the aim first), then
+ * 4 check shots with today's settings (3 must score, or that spot stops: change the speed there and shoot 4
+ * again, or fix the aim), then
  * groups of 4 balls, taking turns between the settings, until each has 3 groups that count. A setting wins when
  * every ball scored in every group at every spot. When none wins, the next round tries the next step of each
  * setting: a boost of 50, then 100 RPM, only after groups that went short while the wheel lost speed; a slower
@@ -49,6 +50,11 @@ final class GroupShotSession {
     static final double[] BOOSTS = {0, 50, 100};
     /** The feed powers tried, in order, as a share of the feeder's own. */
     static final double[] FEEDS = {1, 0.9, 0.8};
+    /**
+     * A speed change at one spot after its check shots missed: one D-pad press, percent. Each long ball suggests
+     * one step slower, each short ball one step faster. The most it may change, percent (the launcher's trim limit).
+     */
+    static final double SPEED_STEP_PCT = 1, SPEED_MAX_PCT = 15;
     private static final double EPS = 1e-9;
 
     /** Why a group that fed does not count. Each is not scored, and the group runs again. */
@@ -497,6 +503,58 @@ final class GroupShotSession {
         return best == null ? null : new Object[] {bestScored, bestBalls, best};
     }
 
+    // ---------------------------------------------------------------- the speed at a spot
+
+    /** The speed change at this spot, percent of the table's speed (0 = none). Its checks and groups use it. */
+    double speedChange(int spot) {
+        return results.speedChange(spot);
+    }
+
+    private void setSpeedChange(int spot, double percent) {
+        double p = Math.max(-SPEED_MAX_PCT, Math.min(SPEED_MAX_PCT, Math.round(percent / SPEED_STEP_PCT) * SPEED_STEP_PCT));
+        if (Math.abs(p - speedChange(spot)) < EPS) return;
+        results.setSpeedChange(spot, p);
+        saves++;
+    }
+
+    /** True when any spot has a speed change: the table lines change. */
+    boolean anySpeedChange() {
+        for (int k = 0; k < config.spots.length; k++) if (speedChange(k) != 0) return true;
+        return false;
+    }
+
+    /** The balls of the last finished set of check shots at this spot, in {@link Ball} order. */
+    int[] lastCheckSet(int spot) {
+        int[] out = new int[Ball.values().length];
+        List<Check> at = checksAt(spot);
+        int full = at.size() - at.size() % CHECK_SHOTS;
+        if (full == 0) return out;
+        for (Check c : at.subList(full - CHECK_SHOTS, full)) out[c.ball.ordinal()]++;
+        return out;
+    }
+
+    /**
+     * What the last set of check shots suggests, percent: one step faster for each short ball, one step slower
+     * for each long ball. Balls to the side say nothing about the speed (the aim).
+     */
+    double suggestedChange(int spot) {
+        int[] b = lastCheckSet(spot);
+        return (b[Ball.SHORT.ordinal()] - b[Ball.LONG.ordinal()]) * SPEED_STEP_PCT;
+    }
+
+    /**
+     * D-pad right / left after check shots missed: the speed at that spot one step faster / slower. Only then:
+     * before its groups, so no group at a spot was shot with another speed.
+     */
+    void changeSpeed(int direction) {
+        if (stage != Stage.READY) return;
+        Step s = plan();
+        if (s.kind != Kind.CHECK_FAILED) return;
+        double before = speedChange(s.spot);
+        setSpeedChange(s.spot, before + direction * SPEED_STEP_PCT);
+        refusal = Math.abs(speedChange(s.spot) - before) < EPS ? "That is the most: " + num(SPEED_MAX_PCT, 0) + "%." : "";
+    }
+
     // ---------------------------------------------------------------- buttons
 
     /** True while something may move: the countdown or a shot. Any button then stops it. */
@@ -687,7 +745,12 @@ final class GroupShotSession {
             record(new Check(firing.spot, b, pendingDrop));
             note = "Saved: check shot " + b.words + ".";
             int state = checkState(firing.spot);
-            if (state < 0) note = "Check shots: only " + checkSetNow(firing.spot)[1] + " of " + CHECK_SHOTS + " scored.";
+            if (state < 0) {
+                note = "Check shots: only " + checkSetNow(firing.spot)[1] + " of " + CHECK_SHOTS + " scored.";
+                // The suggestion is set at once; the person sees it, may change it, and A shoots 4 again with it.
+                double s = suggestedChange(firing.spot);
+                if (s != 0) setSpeedChange(firing.spot, speedChange(firing.spot) + s);
+            }
         } else {
             int t = total(counts);
             if (t != BALLS) {

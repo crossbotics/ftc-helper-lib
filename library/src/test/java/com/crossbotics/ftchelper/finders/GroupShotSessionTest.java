@@ -157,6 +157,62 @@ public class GroupShotSessionTest {
         assertEquals("3 of 4 passes", Kind.GROUP, s.plan().kind);
     }
 
+    @Test public void missedCheckShotsSuggestASpeedAtThatSpotOnlyAndTheDpadChangesIt() {
+        GroupShotSession s = session();
+        passChecks(s);
+        // Spot 1 passed: its groups are done; then spot 2's check shots go long.
+        while (s.plan().spot == 0) group(s, good(false), 4);
+        assertEquals(1, s.plan().spot);
+        check(s, Ball.LONG);
+        check(s, Ball.LONG);
+        check(s, Ball.SCORED);
+        check(s, Ball.RIGHT);
+        assertEquals(Kind.CHECK_FAILED, s.plan().kind);
+        assertEquals("2 long = 2 steps slower", -2, s.speedChange(1), 1e-9);
+        assertEquals("the other spots keep their speed", 0, s.speedChange(0), 1e-9);
+        s.changeSpeed(1);
+        assertEquals(-1, s.speedChange(1), 1e-9);
+        s.changeSpeed(-1);
+        s.changeSpeed(-1);
+        assertEquals(-3, s.speedChange(1), 1e-9);
+        assertTrue(s.anySpeedChange());
+        // The spot that passed keeps its groups.
+        int groupsAtSpot1 = 0;
+        for (GroupShotResults.Group g : s.results().groups()) if (g.spot == 0) groupsAtSpot1++;
+        assertEquals(6, groupsAtSpot1);
+        s.pressA(36, "");                 // A = 4 check shots again, with -3%
+        assertEquals(Kind.CHECK, s.plan().kind);
+        s.changeSpeed(1);
+        assertEquals("only while its checks failed: never between its shots", -3, s.speedChange(1), 1e-9);
+        for (int i = 0; i < 4; i++) check(s, Ball.SCORED);
+        assertEquals(Kind.GROUP, s.plan().kind);
+        assertEquals(1, s.plan().spot);
+        // Saved and read back.
+        GroupShotResults back = GroupShotResults.parse(s.results().lines());
+        assertEquals(-3, back.speedChange(1), 1e-9);
+        assertEquals(0, back.speedChange(0), 1e-9);
+    }
+
+    @Test public void theSpeedChangeStopsAtItsLimit() {
+        GroupShotSession s = session();
+        for (int i = 0; i < 4; i++) check(s, Ball.SHORT);
+        assertEquals(4, s.speedChange(0), 1e-9);
+        for (int i = 0; i < 20; i++) s.changeSpeed(1);
+        assertEquals(GroupShotSession.SPEED_MAX_PCT, s.speedChange(0), 1e-9);
+        assertTrue(s.refusal(), s.refusal().contains("the most"));
+    }
+
+    @Test public void sidewaysMissesSuggestNoSpeedChange() {
+        GroupShotSession s = session();
+        check(s, Ball.LEFT);
+        check(s, Ball.RIGHT);
+        check(s, Ball.SCORED);
+        check(s, Ball.LEFT);
+        assertEquals(Kind.CHECK_FAILED, s.plan().kind);
+        assertEquals(0, s.speedChange(0), 1e-9);
+        assertFalse(s.anySpeedChange());
+    }
+
     @Test public void noWinnerInTheFlywheelTunerTestsOnlyWhatThereIs() {
         GroupShotSession.Config c = config();
         c.candidates.clear();

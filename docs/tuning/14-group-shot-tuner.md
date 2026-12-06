@@ -31,7 +31,7 @@ It shoots at 3 spots: the camera's distance to the goal at your table's first ro
 At each spot:
 
 1. **4 check shots**, one ball at a time, with today's settings. Each one waits until the robot is aimed and
-   the wheel is at speed. 3 must score. If fewer score, the spot stops: fix the shot table or the aim first.
+   the wheel is at speed. 3 must score. If fewer score, the spot stops, and you change the speed there (below).
    4 shots is a small sample: this only catches a table or an aim that is clearly wrong.
 2. **Groups of 4 balls**, taking turns between the settings, until each setting has 3 groups that count.
    Each group is a fresh press: aimed, at speed, then the feed runs with no break.
@@ -96,6 +96,20 @@ countdown: the tool sets the robot up but does not start it, so nothing moves in
    enter its bigger miss. Not sure? **X** repeats the group.
 7. Repeat until it moves to the next spot. Then place the robot again.
 
+**When the check shots miss (fewer than 3 of 4 score):** change the speed at that spot. You do not need to
+change the code or start again.
+
+1. The screen shows the last 4 balls and `Speed here`. It already suggests a change: 1% faster for each short
+   ball, 1% slower for each long ball. A ball to the left or right says nothing about the speed (that is the
+   aim).
+2. D-pad right = 1% faster. D-pad left = 1% slower. The most is 15%.
+3. Press **A**. It shoots 4 check shots again at this spot, with the new speed.
+4. Repeat until 3 of 4 score. The groups at this spot then use the same speed.
+
+The other spots keep their shots and groups. At the end, page 2 shows the new shot table to copy into
+`Tunables.java`. Each row moves by the change at its distance: in a straight line between two spots. A spot
+that is not a row of the table gets its own row.
+
 **To stop:** press ANY button. The power goes off at once. Every finished shot and group is saved. Press
 **A** to go on. A group that already fed when you pressed does not count: load 4 balls again.
 
@@ -110,7 +124,7 @@ countdown: the tool sets the robot up but does not start it, so nothing moves in
 | `NOT at the spot` | Drive the way the next line says. |
 | `Outside the shot table` | Your table does not continue past its ends (`extendTableEnds`). Move a little toward the middle. |
 | `No shot: NOT aimed ...` | The robot could not aim in 10 s. The balls are still in. Check that the camera sees the goal. |
-| `Only 2 of 4 check shots scored.` | Fix the table (Shot Tuner) or the aim (Aim Tuner). Then **A** shoots 4 again. |
+| `Only 2 of 4 check shots scored.` | Change the speed with D-pad right/left (it suggests one). Then **A** shoots 4 again. Many balls to the left or right? Stop and run the Aim Tuner. |
 | `NOT counted: ...` | That group runs again. Load 4 balls. The next line says the cause. |
 | `The flywheel had power, but its speed read 0 or backward.` | Check the flywheel's encoder cable. Still wrong? Press STOP and run the [Encoder Check](02-wiring-checks.md). Press **A** when it is fixed; the next **A** shoots. |
 
@@ -121,8 +135,10 @@ to the setting that got back to speed faster in the Flywheel Tuner, then to less
 overshoot. The feed time on the screen is how long the feeder was told to run, not how long the 4 balls took.
 
 - **Page 1:** DONE and the winner, or NOT DONE (no winner: keep today's settings) and the best score.
-- **Page 2 (D-pad right):** the lines to copy: `speedControl`, the control's numbers, `continuousOnHold`,
-  `continuousBoostRpm`, and `continuousFeedPower` only for a slower feed.
+- **Page 2 (D-pad right):** the lines to copy: the new shot table (only when you changed the speed at a spot),
+  `speedControl`, the control's numbers, `continuousOnHold`, `continuousBoostRpm`, and `continuousFeedPower`
+  only for a slower feed. After you copy the table and install, the tool starts a new session (the table
+  changed).
 - **Page 3:** each setting's score and what its misses say.
 - **Page 4:** what it cannot show.
 - **X** two times: a new session. The old one is kept as `group-shot-tuner-old.txt`.
