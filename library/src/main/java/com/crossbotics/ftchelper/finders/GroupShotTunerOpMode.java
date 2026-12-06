@@ -101,6 +101,8 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
     private double fireSince = 0, fedAt = Double.NaN, singleTarget = Double.NaN, singleLow = Double.NaN;
     private int firedBefore = 0;
     private boolean sawFeed = false;
+    // When the goal went out of sight during this group's feed (NaN = it is in sight).
+    private double goalGoneSince = Double.NaN;
     private GroupRun run = null;
     private double nowSec = 0;
 
@@ -453,11 +455,19 @@ public abstract class GroupShotTunerOpMode extends FinderOpMode {
                 run.targetRpm = group.getSnapshot().targetRpm;
                 run.aimLimitDeg = sight.toleranceDeg + sight.lockMarginDeg;
                 run.worstAimDeg = 0;
+                goalGoneSince = Double.NaN;
             }
             double rpm = flywheel.getRpm();
             if (Double.isNaN(run.lowRpm) || rpm < run.lowRpm) run.lowRpm = rpm;
-            if (!sight.goalSeen || Double.isNaN(sight.aimErrorDeg)) run.goalMissed = true;
-            else run.worstAimDeg = Math.max(run.worstAimDeg, Math.abs(sight.aimErrorDeg));
+            // A short gap is normal: the balls fly through the camera's view. Only a gap longer than the
+            // launcher's own limit (ContinuousFire.GOAL_LOST_SEC) means the goal was lost.
+            if (!sight.goalSeen || Double.isNaN(sight.aimErrorDeg)) {
+                if (Double.isNaN(goalGoneSince)) goalGoneSince = nowSec;
+                else if (nowSec - goalGoneSince > ContinuousFire.GOAL_LOST_SEC) run.goalMissed = true;
+            } else {
+                goalGoneSince = Double.NaN;
+                run.worstAimDeg = Math.max(run.worstAimDeg, Math.abs(sight.aimErrorDeg));
+            }
         } else if (!group.isActive()) {
             groupEnded();
         }

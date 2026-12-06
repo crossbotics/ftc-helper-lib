@@ -39,8 +39,9 @@ At each spot:
 After each check shot or group, you enter where the balls went. The robot's power is off while you enter.
 
 **A group does not count, and runs again,** when it was not aimed when the feed started, the aim moved off
-the goal, the camera lost the goal, a setting changed, or it stopped early (a button, a jam, the wheel under
-half speed, the robot moved). It never asks you about a group that does not count.
+the goal, the camera lost the goal for more than 0.5 s, a setting changed, or it stopped early (a button, a
+jam, the wheel under half speed, the robot moved). It never asks you about a group that does not count.
+A shorter gap is normal: the balls fly through the camera's view.
 
 **The settings it tests:** the Flywheel Tuner's best PID and its best bang-bang, and today's settings when
 they differ from both. When the Flywheel Tuner found no best for a control, the screen says so and it tests
